@@ -29,6 +29,49 @@ function CodeExpiry({ until }) {
     );
 }
 
+/* Demo access: one click signs a visitor in as one of the seeded roles. The accounts and the
+ * data behind them are sample data, which the line under the buttons says. */
+const DEMO_ROLES = [
+    { key: 'Customer', email: 'customer1@booking.local' },
+    { key: 'Provider', email: 'dr.salma@booking.local' },
+    { key: 'Admin', email: 'admin@booking.local' },
+];
+const DEMO_PASSWORD = 'Password123';
+
+function DemoAccess({ onStart, onFail }) {
+    const [busy, setBusy] = useState('');
+    return (
+        <div className="flex flex-col gap-space-sm">
+            <p className="font-label-sm text-label-sm text-secondary text-center">{t('Or open the demo as')}</p>
+            <div className="flex gap-2">
+                {DEMO_ROLES.map((role) => (
+                    <button
+                        key={role.email}
+                        type="button"
+                        disabled={Boolean(busy)}
+                        className="btn flex-1 h-10 rounded-lg border border-outline-variant bg-surface-container text-on-surface font-label-md text-label-md hover:bg-surface-container-high disabled:opacity-60"
+                        onClick={async () => {
+                            setBusy(role.email);
+                            try {
+                                onStart((await api.post('/auth/login', { email: role.email, password: DEMO_PASSWORD })).data);
+                            } catch (error) {
+                                onFail(errorMessage(error));
+                            } finally {
+                                setBusy('');
+                            }
+                        }}
+                    >
+                        {busy === role.email ? '…' : t(role.key)}
+                    </button>
+                ))}
+            </div>
+            <p className="font-body-sm text-body-sm text-secondary text-center">
+                {t('Demo accounts open sample data: the providers, bookings and reviews are seeded examples, not real customers.')}
+            </p>
+        </div>
+    );
+}
+
 export function Login({ query, user }) {
     const [challenge, setChallenge] = useState(null);
     const [unverified, setUnverified] = useState(null);
@@ -123,6 +166,7 @@ export function Login({ query, user }) {
                     </SubmitButton>
                 </Form>
             )}
+            {!challenge && <DemoAccess onStart={start} onFail={setFailed} />}
             {unverified && !challenge && (
                 <div className="unverified p-3.5 rounded-xl bg-surface-container-high shadow-sm flex flex-col gap-2">
                     <div className="flex items-start gap-space-sm">
