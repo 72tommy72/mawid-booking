@@ -6,4 +6,3 @@ dist/
 storage/
 coverage/
 *.log
-frontend/public/images/
