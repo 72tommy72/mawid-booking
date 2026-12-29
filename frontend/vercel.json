@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://mawid-api-phi.vercel.app/api/:path*" },
+    { "source": "/media/:path*", "destination": "https://mawid-api-phi.vercel.app/media/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
