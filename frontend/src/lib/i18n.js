@@ -1249,6 +1249,9 @@ export function t(key, params = {}) {
 export const pick = (base, arabic) => (locale === 'ar' && arabic ? arabic : base);
 export const pickField = (obj, field) => pick(obj?.[field], obj?.[`${field}Ar`]);
 
+/** A provider's or place's own name in the current language. */
+export const placeName = (obj) => pick(obj?.name, obj?.nameAr);
+
 export const categoryName = (name) => name?.[locale] ?? name?.en ?? '';
 
 /** The text shown for an API error: by its stable code; the API's own message is the fallback. */

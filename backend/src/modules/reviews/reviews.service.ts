@@ -200,7 +200,7 @@ export async function replyToReview(actor: Actor, id: string, text: string) {
             ]);
         }
         const { service: _s, user, ...rest } = updated;
-        return toDto({ ...rest, user: { id: user.id, name: user.name } });
+        return toDto({ ...rest, user: { id: user.id, name: user.name, nameAr: user.nameAr } });
     });
 }
 
