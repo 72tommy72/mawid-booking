@@ -84,3 +84,23 @@ npm run dev
 كل الصور محلية في `frontend/public/images`، وهي مجانية من Pexels والترخيص والأصول في `frontend/public/images/CREDITS.md`.
 
 تفاصيل أكتر في `backend/README.md` و `frontend/README.md`.
+
+## The demo deployment
+
+Live: the web app at https://mawid-web-phi.vercel.app and the API at
+https://mawid-api-phi.vercel.app, on a free Neon Postgres in Frankfurt.
+
+Sign in with one of the three buttons on the sign-in screen:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Customer | customer1@booking.local | Password123 |
+| Provider | dr.salma@booking.local | Password123 |
+| Admin | admin@booking.local | Password123 |
+
+The data behind them is the seed: seven providers, sixteen services and about
+three months of bookings and reviews. It is sample data, not real customers.
+
+Online payment is off on the demo (`PAYMENTS_PROVIDER=none`), so a booking is
+confirmed without a payment step. Uploaded pictures are not kept: the host's
+disk is not persistent, which is why the seed's own pictures ship in the repo.
