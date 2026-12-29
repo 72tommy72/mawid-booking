@@ -1,0 +1,112 @@
+# Local full stack: database, migrations, API, worker and a mail catcher.
+#
+#   cp .env.example .env            # then set POSTGRES_PASSWORD and JWT_ACCESS_SECRET
+#   docker compose up --build       # API on http://localhost:3000, mail UI on http://localhost:8025
+#   docker compose --profile seed run --rm seed    # demo users, providers and services
+#
+# Production overrides (no published database, HTTPS proxy, backups): docker-compose.prod.yml
+
+x-app-env: &app-env # environment: wins over env_file, so .env can keep its localhost URL for running outside Docker
+  DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-booking_dev}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-booking_dev}
+    # bound to localhost only, for psql and tools on this machine
+    ports:
+      - '127.0.0.1:5502:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # one-off release step: applies pending migrations, then exits
+  migrate:
+    build: { context: ., target: tools }
+    image: booking-api-tools
+    env_file: .env
+    environment: *app-env
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      db: { condition: service_healthy }
+    restart: 'no'
+
+  # demo data, on demand: docker compose --profile seed run --rm seed
+  seed:
+    build: { context: ., target: tools }
+    image: booking-api-tools
+    profiles: [seed]
+    env_file: .env
+    environment: *app-env
+    command: ['npx', 'prisma', 'db', 'seed']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    build: { context: ., target: runtime }
+    image: booking-api
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      <<: *app-env
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3000
+      EMAIL_TRANSPORT: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: 'false'
+      MEDIA_DIR: /app/storage/media
+    ports:
+      - '3000:3000'
+    volumes:
+      - media:/app/storage/media
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+    stop_grace_period: 15s
+
+  worker:
+    build: { context: ., target: runtime }
+    image: booking-api
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      <<: *app-env
+      NODE_ENV: ${NODE_ENV:-development}
+      EMAIL_TRANSPORT: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: 'false'
+      MEDIA_DIR: /app/storage/media
+    command: ['node', 'dist/worker.js']
+    # deletes the files of removed images
+    volumes:
+      - media:/app/storage/media
+    # the image's HEALTHCHECK probes the API's /ready; the worker serves no HTTP
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    stop_grace_period: 15s
+
+  # catches every email the API and worker send; web UI on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest # development-only tool
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8025:8025'
+
+volumes:
+  pgdata:
+  # uploaded images (MEDIA_STORAGE=local), served by the API at http://localhost:3000/media
+  media:

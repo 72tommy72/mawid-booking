@@ -1,0 +1,27 @@
+{
+  "name": "mawid-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mawid: the React web client of the Booking System API",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "photos": "node scripts/photos.mjs",
+    "photos:replace": "node scripts/photos.mjs --replace"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.3.0",
+    "vite": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+src/generated
+storage
+
+# config, generated API docs and markdown keep their own formatting
+*.json
+*.yml
+*.yaml
+*.md

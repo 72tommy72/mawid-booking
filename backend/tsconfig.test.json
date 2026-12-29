@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "types": ["node", "jest"],
+    // Jest's CommonJS runtime cannot execute dynamic import() (used by the Prisma client to load its
+    // WASM query compiler) without --experimental-vm-modules; compiling tests to plain CommonJS turns
+    // those into require() calls. Production builds keep module=nodenext.
+    "module": "commonjs",
+    "moduleResolution": "node10",
+    "ignoreDeprecations": "6.0",
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["src/**/*", "test/**/*", "perf/**/*.ts", "prisma/**/*.ts", "scripts/**/*.ts", "prisma.config.ts"]
+}

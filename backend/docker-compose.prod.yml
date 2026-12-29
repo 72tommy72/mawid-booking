@@ -1,0 +1,128 @@
+# Production on a single host: Caddy (HTTPS) → API, worker, PostgreSQL, uploaded images, nightly backups.
+# The database is not published; only Caddy listens on the host (80/443).
+#
+#   docker compose -f docker-compose.prod.yml build
+#   docker compose -f docker-compose.prod.yml run --rm migrate      # release step
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# See docs/deployment.md for the full procedure, required variables, backups and restore.
+
+x-app: &app
+  image: ${API_IMAGE:-booking-api:latest}
+  build: { context: ., target: runtime }
+  restart: unless-stopped
+  init: true
+  env_file: .env
+  stop_grace_period: 15s
+  logging:
+    driver: json-file
+    options: { max-size: 20m, max-file: '5' }
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-booking}
+  # Caddy is the one proxy hop in front of the API
+  TRUST_PROXY: 1
+  PUBLIC_API_URL: https://${DOMAIN:?set DOMAIN (e.g. api.example.com)}
+  # uploaded images: the `media` volume, served by the API at https://DOMAIN/media
+  # (set MEDIA_STORAGE=s3, S3_* and MEDIA_PUBLIC_URL in .env to use a bucket / CDN instead)
+  MEDIA_DIR: /app/storage/media
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-booking}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    shm_size: 256mb
+
+  migrate:
+    image: ${TOOLS_IMAGE:-booking-api-tools:latest}
+    build: { context: ., target: tools }
+    env_file: .env
+    environment: *app-env
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      db: { condition: service_healthy }
+    restart: 'no'
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      PORT: 3000
+      # Caddy polls /ready every 5 s: fail readiness, wait, then close
+      SHUTDOWN_DRAIN_DELAY_MS: 5000
+      SHUTDOWN_TIMEOUT_MS: 8000
+    expose: ['3000']
+    volumes:
+      - media:/app/storage/media
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    environment: *app-env
+    command: ['node', 'dist/worker.js']
+    # deletes the files of removed images
+    volumes:
+      - media:/app/storage/media
+    healthcheck:
+      disable: true
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN (e.g. api.example.com)}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL (Let's Encrypt account email)}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+  # nightly pg_dump into the `backups` volume, pruned after BACKUP_RETENTION_DAYS;
+  # copy that volume off the host (docs/deployment.md)
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-booking}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./deploy/backup.sh:/usr/local/bin/backup.sh:ro
+      - backups:/backups
+      - media:/media:ro
+    entrypoint: ['/bin/sh', '/usr/local/bin/backup.sh']
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  media:
+  backups:
+  caddy_data:
+  caddy_config:

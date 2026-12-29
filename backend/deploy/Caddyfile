@@ -1,0 +1,36 @@
+{
+	# Let's Encrypt account email (expiry and problem notices)
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Prometheus scrapes the API over the internal network, never through the public site
+	@metrics path /metrics
+	respond @metrics 404
+
+	reverse_proxy api:3000 {
+		# route only to a ready instance; during shutdown /ready fails first
+		health_uri /ready
+		health_interval 5s
+		health_timeout 3s
+
+		transport http {
+			# shorter than the API's HTTP_KEEP_ALIVE_TIMEOUT_MS (65 s), so the API never closes
+			# a socket Caddy is about to reuse
+			keepalive 30s
+		}
+	}
+
+	header {
+		# the API sets its own security headers (helmet); add HSTS at the edge
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

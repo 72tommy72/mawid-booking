@@ -1,0 +1,16 @@
+{
+  "name": "booking-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Booking platform: Express + Prisma + PostgreSQL API, React + Vite web app",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "reset": "node scripts/reset.mjs",
+    "photos": "node frontend/scripts/photos.mjs",
+    "photos:replace": "node frontend/scripts/photos.mjs --replace"
+  }
+}

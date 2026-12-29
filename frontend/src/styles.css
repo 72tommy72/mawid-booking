@@ -1,0 +1,320 @@
+/*
+ * The design tokens: colours, type scale and spacing steps used across the app.
+ */
+@import "tailwindcss";
+
+@theme {
+    --color-surface: #f9f9ff;
+    --color-surface-dim: #d3daef;
+    --color-surface-bright: #f9f9ff;
+    --color-surface-container-lowest: #ffffff;
+    --color-surface-container-low: #f1f3ff;
+    --color-surface-container: #e9edff;
+    --color-surface-container-high: #e1e8fd;
+    --color-surface-container-highest: #dce2f7;
+    --color-surface-variant: #dce2f7;
+    --color-surface-tint: #4d44e3;
+    --color-on-surface: #141b2b;
+    --color-on-surface-variant: #464555;
+    --color-inverse-surface: #293040;
+    --color-inverse-on-surface: #edf0ff;
+    --color-outline: #777587;
+    --color-outline-variant: #c7c4d8;
+    --color-primary: #3525cd;
+    --color-on-primary: #ffffff;
+    --color-primary-container: #4f46e5;
+    --color-on-primary-container: #dad7ff;
+    --color-inverse-primary: #c3c0ff;
+    --color-primary-fixed: #e2dfff;
+    --color-primary-fixed-dim: #c3c0ff;
+    --color-on-primary-fixed: #0f0069;
+    --color-on-primary-fixed-variant: #3323cc;
+    --color-secondary: #5a5e69;
+    --color-on-secondary: #ffffff;
+    --color-secondary-container: #dee2ef;
+    --color-on-secondary-container: #60646f;
+    --color-secondary-fixed: #dee2ef;
+    --color-secondary-fixed-dim: #c2c6d3;
+    --color-on-secondary-fixed: #171c25;
+    --color-on-secondary-fixed-variant: #424751;
+    --color-tertiary: #005338;
+    --color-on-tertiary: #ffffff;
+    --color-tertiary-container: #006e4c;
+    --color-on-tertiary-container: #7df1bd;
+    --color-tertiary-fixed: #85f8c4;
+    --color-tertiary-fixed-dim: #68dba9;
+    --color-on-tertiary-fixed: #002114;
+    --color-on-tertiary-fixed-variant: #005137;
+    --color-error: #ba1a1a;
+    --color-on-error: #ffffff;
+    --color-error-container: #ffdad6;
+    --color-on-error-container: #93000a;
+    --color-background: #f9f9ff;
+    --color-on-background: #141b2b;
+    --spacing-space-xs: 0.25rem;
+    --spacing-space-sm: 0.5rem;
+    --spacing-space-md: 1rem;
+    --spacing-space-lg: 1.5rem;
+    --spacing-space-xl: 2rem;
+    --spacing-gutter: 1rem;
+    --spacing-gutter-lg: 1.5rem;
+    --spacing-margin: 1rem;
+    --spacing-margin-md: 1.5rem;
+    --spacing-margin-lg: 2rem;
+    --font-sans: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --font-display: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-display: 40px;
+    --text-display--line-height: 48px;
+    --text-display--font-weight: 700;
+    --text-display--letter-spacing: -0.02em;
+    --font-display-mobile: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-display-mobile: 30px;
+    --text-display-mobile--line-height: 38px;
+    --text-display-mobile--font-weight: 700;
+    --text-display-mobile--letter-spacing: -0.015em;
+    --font-headline-lg: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-headline-lg: 32px;
+    --text-headline-lg--line-height: 40px;
+    --text-headline-lg--font-weight: 700;
+    --text-headline-lg--letter-spacing: -0.02em;
+    --font-headline-lg-mobile: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-headline-lg-mobile: 24px;
+    --text-headline-lg-mobile--line-height: 32px;
+    --text-headline-lg-mobile--font-weight: 700;
+    --text-headline-lg-mobile--letter-spacing: -0.01em;
+    --font-headline-md: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-headline-md: 24px;
+    --text-headline-md--line-height: 32px;
+    --text-headline-md--font-weight: 600;
+    --text-headline-md--letter-spacing: -0.01em;
+    --font-headline-sm: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-headline-sm: 20px;
+    --text-headline-sm--line-height: 28px;
+    --text-headline-sm--font-weight: 600;
+    --font-title-md: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-title-md: 16px;
+    --text-title-md--line-height: 24px;
+    --text-title-md--font-weight: 600;
+    --font-body-lg: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-body-lg: 16px;
+    --text-body-lg--line-height: 24px;
+    --text-body-lg--font-weight: 400;
+    --font-body-md: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-body-md: 14px;
+    --text-body-md--line-height: 20px;
+    --text-body-md--font-weight: 400;
+    --font-body-sm: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-body-sm: 12px;
+    --text-body-sm--line-height: 16px;
+    --text-body-sm--font-weight: 400;
+    --font-label-md: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-label-md: 14px;
+    --text-label-md--line-height: 20px;
+    --text-label-md--font-weight: 500;
+    --font-label-sm: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-label-sm: 12px;
+    --text-label-sm--line-height: 16px;
+    --text-label-sm--font-weight: 500;
+    --font-tabular-data: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+    --text-tabular-data: 14px;
+    --text-tabular-data--line-height: 20px;
+    --text-tabular-data--font-weight: 600;
+    /* the designs were drawn with Tailwind 3: keep its sizes where version 4 renamed them */
+    --radius-sm: 0.125rem;
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+    --blur-sm: 4px;
+}
+
+@layer base {
+    :root:lang(ar) {
+        --font-sans: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-display: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-display-mobile: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-headline-lg: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-headline-lg-mobile: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-headline-md: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-headline-sm: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-title-md: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-body-lg: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-body-md: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-body-sm: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-label-md: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-label-sm: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+        --font-tabular-data: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+    }
+    *, ::before, ::after { border-color: #e5e7eb; }
+    body {
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+        font-family: var(--font-sans);
+        font-size: 14px;
+        line-height: 20px;
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: antialiased;
+    }
+    button:not(:disabled), select, summary { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--color-primary-container); outline-offset: 2px; }
+    input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: 0; }
+    input[type="search"]::-webkit-search-cancel-button { display: none; }
+    [hidden] { display: none !important; }
+}
+
+@layer components {
+    /* Material Symbols; sizes and colors come from utility classes */
+    .ms {
+        font-family: "Material Symbols Outlined";
+        font-weight: 400;
+        font-style: normal;
+        font-size: 24px;
+        line-height: 1;
+        width: 1em;
+        height: 1em;
+        overflow: hidden;
+        display: inline-block;
+        white-space: nowrap;
+        /* no `direction` here: it would turn start/end spacing around in Arabic */
+        unicode-bidi: isolate;
+        flex: none;
+        user-select: none;
+        font-feature-settings: "liga";
+        vertical-align: middle;
+    }
+    .ms-fill { font-variation-settings: "FILL" 1; }
+    .busy { opacity: 0.6; pointer-events: none; }
+    a.disabled { opacity: 0.4; pointer-events: none; }
+
+    dialog.sheet {
+        margin: auto auto 0;
+        width: 100%;
+        max-width: 32rem;
+        max-height: 92dvh;
+        overflow-y: auto;
+        border: 0;
+        padding: 0;
+        border-radius: 24px 24px 0 0;
+        background: var(--color-surface-container-lowest);
+        color: var(--color-on-surface);
+        box-shadow: 0 20px 25px -5px rgb(17 24 39 / 0.12), 0 10px 10px -5px rgb(17 24 39 / 0.04);
+    }
+    @media (min-width: 640px) {
+        dialog.sheet { margin: auto; border-radius: 16px; }
+    }
+    dialog.sheet.wide-sheet { max-width: 44rem; }
+    /* a sheet that covers the whole phone screen */
+    dialog.sheet.screen {
+        margin: auto;
+        max-width: 480px;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+        background: var(--color-surface);
+    }
+
+    .switch {
+        appearance: none;
+        flex: none;
+        width: 3rem;
+        height: 1.75rem;
+        border-radius: 9999px;
+        background: var(--color-surface-container-highest);
+        position: relative;
+        cursor: pointer;
+        transition: background-color 0.15s;
+    }
+    .switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        inset-inline-start: 2px;
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 9999px;
+        background: #fff;
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+        transition: inset-inline-start 0.15s;
+    }
+    .switch:checked { background: var(--color-primary); }
+    .switch:checked::after { inset-inline-start: calc(100% - 1.5rem - 2px); }
+
+    /* two of these on one track make the price range */
+    input.range { appearance: none; background: transparent; pointer-events: none; height: 0; }
+    input.range::-webkit-slider-thumb {
+        appearance: none;
+        pointer-events: auto;
+        width: 1.25rem;
+        height: 1.25rem;
+        border-radius: 9999px;
+        border: 6px solid #fff;
+        background: var(--color-primary);
+        box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+        cursor: pointer;
+    }
+    /* the desktop design draws its own handles under invisible thumbs */
+    input.range.ghost { opacity: 0; }
+    input.range.ghost::-webkit-slider-thumb { width: 1.5rem; height: 1.5rem; }
+    input.range.ghost::-moz-range-thumb { width: 1.5rem; height: 1.5rem; }
+    input.range::-moz-range-thumb {
+        pointer-events: auto;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 9999px;
+        border: 6px solid #fff;
+        background: var(--color-primary);
+        box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+        cursor: pointer;
+    }
+
+    /* a panel that slides in from the side, as in the studio screens */
+    dialog.drawer {
+        margin: 0 0 0 auto;
+        width: 100%;
+        max-width: 28rem;
+        height: 100dvh;
+        max-height: 100dvh;
+        overflow-y: auto;
+        border: 0;
+        padding: 0;
+        background: var(--color-surface-container-lowest);
+        color: var(--color-on-surface);
+        box-shadow: -12px 0 32px rgb(17 24 39 / 0.16);
+    }
+    dialog.drawer::backdrop { background: rgb(17 24 39 / 0.35); }
+
+    dialog.sheet::backdrop, dialog.photo::backdrop { background: rgb(17 24 39 / 0.4); backdrop-filter: blur(4px); }
+    dialog.photo {
+        margin: 0;
+        width: 100vw;
+        height: 100dvh;
+        max-width: none;
+        max-height: none;
+        border: 0;
+        padding: 0;
+        background: #0b0f19;
+        color: #fff;
+    }
+}
+
+@utility scrollbar-none {
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+}
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+@utility pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+@utility flip-rtl {
+    [dir="rtl"] & { transform: scaleX(-1); }
+}
+
+/* the desktop designs start and end their content flush with the header and footer */
+@layer components {
+    .desk main > :first-child { margin-top: 0 !important; }
+    .desk main > :last-child { margin-bottom: 0 !important; }
+}
+
+/* the wide sign-in design draws taller fields and a flatter button */
+.desk-auth .field .input { height: 48px; }
+.desk-auth form button[type='submit'] { height: 48px; border-radius: 0.75rem; }
+
+/* set by the global image error handler in main.jsx */
+.photo-missing {
+    opacity: 0;
+}

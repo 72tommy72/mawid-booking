@@ -1,0 +1,883 @@
+// ====================
+// 📦 Prisma Schema
+// ====================
+//
+// Constraints Prisma cannot express are added in hand-written SQL migrations:
+//   - Booking.booking_no_overlap          EXCLUDE USING gist (providerId =, [startAt, blockedUntil) &&)
+//                                         for PENDING/CONFIRMED bookings (double-booking guarantee)
+//   - WorkingHours.working_hours_no_overlap  EXCLUDE USING gist (providerId =, weekday =, [start, end) &&)
+//   - CHECK constraints on ranges, prices, durations and ratings
+// See prisma/migrations/*_booking_constraints/migration.sql and docs/adr/0002-*.md.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+// Connection URL lives in prisma.config.ts (Prisma 7).
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+  PROVIDER
+}
+
+enum BookingStatus {
+  /// prepaid services: the slot is held until holdExpiresAt while the customer pays
+  AWAITING_PAYMENT
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  REJECTED
+  EXPIRED
+  NO_SHOW
+}
+
+enum BookingEventType {
+  CREATED
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+  EXPIRED
+  RESCHEDULED
+  PAID
+  REFUNDED
+}
+
+enum Weekday {
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+model User {
+  id                      String                   @id @default(uuid())
+  name                    String                   @db.VarChar(100)
+  /// the same name written in Arabic, shown when the app is Arabic (optional: the account may have none)
+  nameAr                  String?                  @db.VarChar(100)
+  email                   String                   @unique
+  passwordHash            String
+  /// Google account id (`sub` of its ID tokens) when signing in with Google is linked
+  googleSubject           String?                  @unique @db.VarChar(255)
+  role                    Role                     @default(CUSTOMER)
+  phone                   String?                  @db.VarChar(20)
+  /// set when the current phone number was confirmed with a code sent by SMS (cleared when it changes)
+  phoneVerifiedAt         DateTime?                @db.Timestamptz(3)
+  /// IANA time zone, e.g. "Africa/Cairo". Working hours of providers are interpreted in it.
+  timezone                String                   @default("UTC") @db.VarChar(64)
+  /// language of emails and notifications (set at registration from Accept-Language, or by the user)
+  locale                  Locale                   @default(en)
+  emailVerifiedAt         DateTime?                @db.Timestamptz(3)
+  isActive                Boolean                  @default(true)
+  /// set when the user deleted their account: personal data is erased, the row stays for history (CHECK: inactive)
+  deletedAt               DateTime?                @db.Timestamptz(3)
+  /// two-factor authentication (TOTP) is on since this instant (CHECK: set together with totpSecret)
+  twoFactorEnabledAt      DateTime?                @db.Timestamptz(3)
+  /// TOTP shared secret, encrypted at rest (AES-256-GCM, see src/core/crypto.ts)
+  totpSecret              String?
+  /// secret of a setup that is not confirmed yet (encrypted)
+  totpPendingSecret       String?
+  /// last accepted 30-second step: a code is accepted once (replay protection)
+  totpLastStep            Int?
+  createdAt               DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime                 @updatedAt @db.Timestamptz(3)
+  recoveryCodes           TwoFactorRecoveryCode[]
+  refreshTokens           RefreshToken[]
+  oneTimeTokens           OneTimeToken[]
+  services                Service[]                @relation("ProviderServices")
+  workingHours            WorkingHours[]
+  timeOff                 TimeOff[]
+  reviews                 Review[]                 @relation("UserReviews")
+  bookings                Booking[]                @relation("CustomerBookings")
+  providedBookings        Booking[]                @relation("ProviderBookings")
+  bookingEvents           BookingEvent[]
+  providerApplications    ProviderApplication[]    @relation("ProviderApplications")
+  reviewedApplications    ProviderApplication[]    @relation("ReviewedApplications")
+  auditEntries            AuditLog[]
+  notifications           Notification[]
+  idempotencyKeys         IdempotencyKey[]
+  providerProfile         ProviderProfile?
+  /// profile picture (a Media row of kind AVATAR)
+  avatar                  Media?                   @relation("UserAvatar", fields: [avatarId], references: [id], onDelete: SetNull)
+  avatarId                String?                  @unique
+  uploads                 Media[]                  @relation("MediaOwner")
+  favorites               Favorite[]               @relation("UserFavorites")
+  favoritedBy             Favorite[]               @relation("FavoriteProvider")
+  reports                 Report[]                 @relation("ReportReporter")
+  resolvedReports         Report[]                 @relation("ReportResolver")
+  waitlist                WaitlistEntry[]
+  calendarFeed            CalendarFeed?
+  phoneVerifications      PhoneVerification[]
+  devices                 DeviceToken[]
+  notificationPreferences NotificationPreference[]
+  coupons                 Coupon[]
+  couponRedemptions       CouponRedemption[]
+  requestedRefunds        Refund[]                 @relation("RefundRequester")
+  staff                   StaffMember[]
+
+  /// search by provider name in the catalog and by name in admin user search (pg_trgm)
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "User_name_trgm_idx")
+  @@index([email(ops: raw("gin_trgm_ops"))], type: Gin, map: "User_email_trgm_idx")
+}
+
+/// Languages of emails and in-app notifications
+enum Locale {
+  en
+  ar
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  /// confirms a new address; the address travels in OneTimeToken.newEmail
+  EMAIL_CHANGE
+  /// short-lived challenge between the password and the second factor of a sign-in
+  TWO_FACTOR_LOGIN
+}
+
+/// Opaque refresh tokens, stored as SHA-256 hashes. Rotated on every use;
+/// reuse of a rotated token revokes the whole family (theft detection).
+model RefreshToken {
+  id           String    @id @default(uuid())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  tokenHash    String    @unique
+  familyId     String
+  expiresAt    DateTime  @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
+  replacedById String?
+  userAgent    String?   @db.VarChar(300)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+/// Single-use tokens for email verification and password reset, stored hashed.
+model OneTimeToken {
+  id        String       @id @default(uuid())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  purpose   TokenPurpose
+  tokenHash String       @unique
+  expiresAt DateTime     @db.Timestamptz(3)
+  usedAt    DateTime?    @db.Timestamptz(3)
+  /// EMAIL_CHANGE only (CHECK): the address being confirmed
+  newEmail  String?
+  /// failed second-factor attempts against a TWO_FACTOR_LOGIN challenge
+  attempts  Int          @default(0)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, purpose])
+}
+
+/// Single-use recovery codes of two-factor authentication, stored as SHA-256 hashes.
+model TwoFactorRecoveryCode {
+  id        String    @id @default(uuid())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  codeHash  String    @unique
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model Service {
+  id                      String          @id @default(uuid())
+  provider                User            @relation("ProviderServices", fields: [providerId], references: [id])
+  providerId              String
+  name                    String          @db.VarChar(120)
+  /// the name and description in Arabic; shown when the app is Arabic, null falls back to English
+  nameAr                  String?         @db.VarChar(120)
+  description             String?
+  descriptionAr           String?
+  durationMin             Int
+  /// Time blocked after each appointment (cleanup, travel). Enforced by the overlap constraint.
+  bufferMin               Int             @default(0)
+  price                   Decimal         @db.Decimal(10, 2)
+  currency                String          @default("EGP") @db.Char(3)
+  /// Archived services are hidden from the catalog but keep their booking history.
+  isActive                Boolean         @default(true)
+  /// unpublished by moderation (CHECK: then inactive): the provider cannot publish it again, an admin can
+  suspendedAt             DateTime?       @db.Timestamptz(3)
+  /// true: bookings are CONFIRMED immediately; false: the provider confirms them.
+  autoConfirm             Boolean         @default(false)
+  /// Customers may cancel a confirmed booking until this many hours before it starts.
+  cancellationCutoffHours Int             @default(24)
+  /// Customers pay when booking; the slot is held for PAYMENT_HOLD_MINUTES meanwhile.
+  requiresPrepayment      Boolean         @default(false)
+  category                Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId              String?
+  bookings                Booking[]
+  reviews                 Review[]        @relation("ServiceReviews")
+  images                  Media[]
+  coupons                 Coupon[]
+  waitlist                WaitlistEntry[]
+  staff                   StaffService[]
+  /// Rating aggregates, maintained in the same transaction as review writes (atomic increments).
+  ratingCount             Int             @default(0)
+  ratingSum               Int             @default(0)
+  /// ratingSum / ratingCount rounded to 2 decimals; null without reviews. Sorting key.
+  ratingAvg               Decimal?        @db.Decimal(3, 2)
+  createdAt               DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([providerId])
+  @@index([categoryId])
+  /// catalog search: ILIKE '%term%' on name and description (pg_trgm)
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Service_name_trgm_idx")
+  @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "Service_description_trgm_idx")
+}
+
+/// Weekly recurring working windows, in the provider's time zone.
+model WorkingHours {
+  id          String  @id @default(uuid())
+  provider    User    @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  providerId  String
+  weekday     Weekday
+  /// Minutes since local midnight, [startMinute, endMinute).
+  startMinute Int     @db.SmallInt
+  endMinute   Int     @db.SmallInt
+
+  @@index([providerId, weekday])
+}
+
+/// One-off unavailability: holidays, blackout dates, breaks.
+model TimeOff {
+  id         String   @id @default(uuid())
+  provider   User     @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  providerId String
+  startAt    DateTime @db.Timestamptz(3)
+  endAt      DateTime @db.Timestamptz(3)
+  reason     String?  @db.VarChar(200)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([providerId, startAt])
+}
+
+model Booking {
+  id               String            @id @default(uuid())
+  customer         User              @relation("CustomerBookings", fields: [customerId], references: [id])
+  customerId       String
+  provider         User              @relation("ProviderBookings", fields: [providerId], references: [id])
+  providerId       String
+  /// the staff member who serves it (services with staff); null = the provider themselves
+  /// (trigger: a staff member of this provider). The overlap constraint is per staff member then.
+  staff            StaffMember?      @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  staffId          String?
+  service          Service           @relation(fields: [serviceId], references: [id])
+  serviceId        String
+  startAt          DateTime          @db.Timestamptz(3)
+  endAt            DateTime          @db.Timestamptz(3)
+  /// endAt + the service buffer; the overlap constraint uses [startAt, blockedUntil).
+  blockedUntil     DateTime          @db.Timestamptz(3)
+  status           BookingStatus     @default(PENDING)
+  notes            String?           @db.VarChar(500)
+  /// Price and currency at booking time (later price changes don't rewrite history).
+  priceAmount      Decimal           @db.Decimal(10, 2)
+  /// taken off the service price by a coupon (priceAmount is what the customer pays)
+  discountAmount   Decimal           @default(0) @db.Decimal(10, 2)
+  coupon           Coupon?           @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponId         String?
+  couponRedemption CouponRedemption?
+  currency         String            @db.Char(3)
+  confirmedAt      DateTime?         @db.Timestamptz(3)
+  cancelledAt      DateTime?         @db.Timestamptz(3)
+  cancelledById    String?
+  cancelReason     String?           @db.VarChar(500)
+  completedAt      DateTime?         @db.Timestamptz(3)
+  /// set when the reminder was sent (claim marker, so it is sent once)
+  reminderSentAt   DateTime?         @db.Timestamptz(3)
+  /// AWAITING_PAYMENT only: the hold is released (EXPIRED) after this instant
+  holdExpiresAt    DateTime?         @db.Timestamptz(3)
+  payment          Payment?
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  events           BookingEvent[]
+  /// at most one (Review.bookingId is unique); a list only because the relation is composite
+  reviews          Review[]
+
+  /// target of Review's composite foreign key (reviewer = customer, service = booked service)
+  @@unique([id, customerId, serviceId], map: "Booking_id_customerId_serviceId_key")
+  @@index([customerId, startAt])
+  @@index([providerId, startAt])
+  @@index([serviceId])
+  @@index([staffId, startAt])
+  /// scheduled jobs: upcoming CONFIRMED (reminders, auto-complete) and stale PENDING (expiry)
+  @@index([status, startAt])
+}
+
+/// Append-only history of every booking state change, written in the same transaction.
+model BookingEvent {
+  id         String           @id @default(uuid())
+  booking    Booking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId  String
+  type       BookingEventType
+  fromStatus BookingStatus?
+  toStatus   BookingStatus?
+  actor      User?            @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// null = system (scheduled job, payment webhook)
+  actorId    String?
+  reason     String?          @db.VarChar(500)
+  metadata   Json?
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([bookingId, createdAt])
+}
+
+model Review {
+  id        String    @id @default(uuid())
+  /// One review per booking. The composite relation also guarantees that the reviewer is the
+  /// booking's customer and the service is the booked one.
+  booking   Booking   @relation(fields: [bookingId, userId, serviceId], references: [id, customerId, serviceId], onDelete: Cascade)
+  bookingId String    @unique
+  user      User      @relation("UserReviews", fields: [userId], references: [id])
+  userId    String
+  service   Service   @relation("ServiceReviews", fields: [serviceId], references: [id])
+  serviceId String
+  rating    Int // 1 to 5
+  comment   String?   @db.VarChar(1000)
+  /// public answer of the provider (CHECK: set together with repliedAt)
+  reply     String?   @db.VarChar(1000)
+  repliedAt DateTime? @db.Timestamptz(3)
+  /// hidden by moderation: out of the public list and the rating
+  hiddenAt  DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+
+  /// reviews of a service, newest first (public list)
+  @@index([serviceId, createdAt(sort: Desc)])
+  /// "has this customer already reviewed…" checks
+  @@index([userId])
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+/// Transactional outbox / job queue (ADR 0003). Rows are written in the same transaction as the
+/// state change that causes them, and drained by the worker with FOR UPDATE SKIP LOCKED.
+model Job {
+  id          String    @id @default(uuid())
+  name        String    @db.VarChar(100)
+  payload     Json
+  status      JobStatus @default(PENDING)
+  runAt       DateTime  @default(now()) @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  /// lease: a RUNNING job whose lease expired (worker crashed) is claimed again
+  lockedUntil DateTime? @db.Timestamptz(3)
+  lastError   String?
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+
+  @@index([status, runAt])
+}
+
+enum ApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A customer's request to become a provider, decided by an admin.
+/// At most one PENDING application per user (exclusion constraint provider_application_one_pending).
+model ProviderApplication {
+  id             String            @id @default(uuid())
+  user           User              @relation("ProviderApplications", fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  businessName   String            @db.VarChar(120)
+  message        String?           @db.VarChar(1000)
+  /// IANA time zone the provider will work in; applied to the user on approval.
+  timezone       String            @db.VarChar(64)
+  status         ApplicationStatus @default(PENDING)
+  reviewedBy     User?             @relation("ReviewedApplications", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedById   String?
+  decisionReason String?           @db.VarChar(500)
+  reviewedAt     DateTime?         @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+
+  /// admin queue: pending first, oldest first
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Append-only record of administrative actions (role changes, deactivation, application decisions).
+model AuditLog {
+  id         String   @id @default(uuid())
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// null = system
+  actorId    String?
+  /// e.g. "user.role_changed", "user.deactivated", "provider_application.approved"
+  action     String   @db.VarChar(100)
+  targetType String   @db.VarChar(50)
+  targetId   String
+  details    Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([targetType, targetId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+/// In-app notifications (the bell). Written by the worker alongside emails, and by admin decisions.
+model Notification {
+  id        String    @id @default(uuid())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  /// e.g. "booking.confirmed", "booking.reminder", "provider_application.approved"
+  type      String    @db.VarChar(60)
+  title     String    @db.VarChar(200)
+  body      String    @db.VarChar(1000)
+  /// links for the client, e.g. { "bookingId": "…" }
+  data      Json?
+  /// Idempotency key: jobs are delivered at least once, and the same source event must not
+  /// notify the same user twice.
+  sourceKey String    @db.VarChar(200)
+  readAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, sourceKey])
+  /// the user's feed, newest first (keyset pages) and the unread badge
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+enum PaymentStatus {
+  /// created; the customer has not paid (yet)
+  REQUIRES_PAYMENT
+  SUCCEEDED
+  /// the hold expired or the booking was cancelled before payment
+  CANCELED
+  /// fully refunded (partial refunds keep SUCCEEDED with amountRefunded > 0)
+  REFUNDED
+}
+
+/// One payment per prepaid booking. Amount and currency are copied from the booking.
+model Payment {
+  id             String        @id @default(uuid())
+  booking        Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  bookingId      String        @unique
+  /// "fake" (development, tests), "stripe" or "paymob"
+  provider       String        @db.VarChar(20)
+  /// the provider's id (Stripe PaymentIntent id), set once the checkout was started
+  providerRef    String?       @unique @db.VarChar(255)
+  /// given to the client to complete the payment (Stripe PaymentIntent / Paymob intention client_secret)
+  clientSecret   String?       @db.VarChar(255)
+  /// hosted payment page to send the customer to (Paymob Unified Checkout)
+  checkoutUrl    String?       @db.VarChar(1000)
+  /// the provider's id of the successful charge (Paymob transaction id), needed to refund it
+  chargeRef      String?       @db.VarChar(255)
+  amount         Decimal       @db.Decimal(10, 2)
+  currency       String        @db.Char(3)
+  status         PaymentStatus @default(REQUIRES_PAYMENT)
+  amountRefunded Decimal       @default(0) @db.Decimal(10, 2)
+  lastError      String?       @db.VarChar(500)
+  succeededAt    DateTime?     @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+  refunds        Refund[]
+
+  @@index([status, createdAt])
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  /// the provider may or may not have refunded (no answer): still counts as refunded until a person
+  /// checks the provider's dashboard and settles it (POST /admin/refunds/:id/resolve)
+  UNKNOWN
+}
+
+/// Refunds are requested in the transaction that cancels/rejects a paid booking and sent to the
+/// provider by the worker (job payment.refund, idempotency key = refund id).
+model Refund {
+  id            String       @id @default(uuid())
+  payment       Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  paymentId     String
+  amount        Decimal      @db.Decimal(10, 2)
+  reason        String       @db.VarChar(200)
+  status        RefundStatus @default(PENDING)
+  /// who asked for it (a provider or an admin); null when the system refunded a cancelled booking
+  requestedBy   User?        @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedById String?
+  providerRef   String?      @unique @db.VarChar(255)
+  lastError     String?      @db.VarChar(500)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  completedAt   DateTime?    @db.Timestamptz(3)
+
+  @@index([paymentId])
+}
+
+/// Every webhook delivery we accepted, keyed by the provider's event id: a replayed or
+/// duplicated delivery is recognized and ignored.
+model WebhookEvent {
+  id          String    @id @default(uuid())
+  provider    String    @db.VarChar(20)
+  eventId     String    @db.VarChar(255)
+  type        String    @db.VarChar(100)
+  payload     Json
+  receivedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+
+  @@unique([provider, eventId])
+}
+
+/// Idempotency-Key records for unsafe requests (POST /bookings, POST /bookings/:id/payment):
+/// a retried request with the same key gets the first response instead of a second booking.
+model IdempotencyKey {
+  id             String    @id @default(uuid())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  key            String    @db.VarChar(100)
+  /// method + path + body digest: the same key with a different request is refused
+  requestHash    String    @db.Char(64)
+  responseStatus Int?
+  responseBody   Json?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt    DateTime? @db.Timestamptz(3)
+
+  @@unique([userId, key])
+  @@index([createdAt])
+}
+
+/// Catalog sections (clinics, barbers, fitness, …), managed by admins. Names in both UI languages.
+model Category {
+  id        String    @id @default(uuid())
+  /// stable, URL-friendly key, e.g. "barber"
+  slug      String    @unique @db.VarChar(60)
+  nameEn    String    @db.VarChar(80)
+  nameAr    String    @db.VarChar(80)
+  /// icon key for clients, e.g. "stethoscope"
+  icon      String?   @db.VarChar(40)
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  services  Service[]
+}
+
+/// The public business side of a provider: what customers see and where to find them.
+/// Created when a provider application is approved (or the role is granted by an admin).
+model ProviderProfile {
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String   @id
+  businessName String   @db.VarChar(120)
+  /// the same business details in Arabic; shown when the app is Arabic, null falls back to English
+  businessNameAr String? @db.VarChar(120)
+  bio          String?  @db.VarChar(2000)
+  bioAr        String?  @db.VarChar(2000)
+  city         String?  @db.VarChar(80)
+  cityAr       String?  @db.VarChar(80)
+  area         String?  @db.VarChar(80)
+  areaAr       String?  @db.VarChar(80)
+  addressLine  String?  @db.VarChar(200)
+  addressLineAr String? @db.VarChar(200)
+  /// WGS 84 coordinates, both set or both null (CHECK); used for "near me" search
+  latitude     Float?
+  longitude    Float?
+  /// public business phone (the account phone stays private)
+  contactPhone String?  @db.VarChar(20)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  /// bounding-box prefilter of the distance search
+  @@index([latitude, longitude])
+}
+
+enum MediaKind {
+  AVATAR
+  SERVICE_IMAGE
+}
+
+/// An uploaded image, stored as WebP variants (full size and thumbnail) in the media storage
+/// (local disk or S3-compatible). Rows point at storage keys; deleting a row enqueues the
+/// deletion of its files.
+model Media {
+  id        String    @id @default(uuid())
+  kind      MediaKind
+  owner     User      @relation("MediaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId   String
+  /// set for SERVICE_IMAGE only (CHECK)
+  service   Service?  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceId String?
+  /// display order among a service's images; the first is the cover
+  position  Int       @default(0)
+  key       String    @unique @db.VarChar(200)
+  thumbKey  String    @unique @db.VarChar(200)
+  width     Int
+  height    Int
+  /// size of the full variant
+  bytes     Int
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  avatarOf  User?     @relation("UserAvatar")
+
+  @@index([serviceId, position])
+  @@index([ownerId])
+}
+
+/// A provider a customer saved to find again.
+model Favorite {
+  user       User     @relation("UserFavorites", fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  provider   User     @relation("FavoriteProvider", fields: [providerId], references: [id], onDelete: Cascade)
+  providerId String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([userId, providerId])
+  /// the user's list, newest first
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+enum ReportTarget {
+  REVIEW
+  SERVICE
+}
+
+enum ReportReason {
+  SPAM
+  OFFENSIVE
+  FAKE
+  INAPPROPRIATE_IMAGE
+  MISLEADING
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  /// the content was hidden or archived
+  ACTIONED
+  DISMISSED
+}
+
+/// A user's report of content that breaks the rules; administrators work the OPEN queue.
+model Report {
+  id           String       @id @default(uuid())
+  reporter     User         @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporterId   String
+  targetType   ReportTarget
+  /// Review.id or Service.id (no foreign key: the target type varies)
+  targetId     String
+  reason       ReportReason
+  details      String?      @db.VarChar(1000)
+  status       ReportStatus @default(OPEN)
+  resolvedBy   User?        @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedById String?
+  /// CHECK: set exactly when the status is not OPEN
+  resolvedAt   DateTime?    @db.Timestamptz(3)
+  resolution   String?      @db.VarChar(500)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+
+  /// one report per user and target
+  @@unique([reporterId, targetType, targetId])
+  /// the moderation queue, oldest first
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+}
+
+/// A customer waiting for a free slot of a service on a day (provider-local date).
+model WaitlistEntry {
+  id         String    @id @default(uuid())
+  customer   User      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId String
+  service    Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceId  String
+  /// YYYY-MM-DD in the provider's time zone (CHECK)
+  date       String    @db.VarChar(10)
+  /// set when the customer was told a slot opened (each entry notifies once)
+  notifiedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([customerId, serviceId, date])
+  @@index([serviceId, date])
+}
+
+/// Secret iCalendar feed of a provider's bookings (subscribed from Google Calendar, Outlook…).
+model CalendarFeed {
+  provider      User      @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  providerId    String    @id
+  /// SHA-256 of the secret token in the feed URL
+  tokenHash     String    @unique
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  lastFetchedAt DateTime? @db.Timestamptz(3)
+}
+
+/// A code sent by SMS to confirm a phone number (stored hashed; a few attempts, a few minutes).
+model PhoneVerification {
+  id        String    @id @default(uuid())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  /// the number being confirmed (E.164); it becomes the account phone once confirmed
+  phone     String    @db.VarChar(20)
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, createdAt])
+  /// codes sent to one number, whatever the account (a cap against SMS flooding)
+  @@index([phone, createdAt])
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+/// A device that receives push notifications (Firebase Cloud Messaging registration token).
+model DeviceToken {
+  id         String         @id @default(uuid())
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  token      String         @unique @db.VarChar(512)
+  platform   DevicePlatform
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  lastSeenAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+/// What a notification is about, for the user's channel choices.
+enum NotificationCategory {
+  /// requests, confirmations, cancellations, changes, refunds
+  BOOKING_UPDATES
+  /// reminders before appointments
+  REMINDERS
+  /// replies to reviews, waiting lists, reports
+  ACTIVITY
+}
+
+/// The user's channels per category. Without a row: email and push on, SMS and WhatsApp off.
+/// The in-app feed always gets everything; security emails are always sent.
+model NotificationPreference {
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+  category NotificationCategory
+  email    Boolean              @default(true)
+  push     Boolean              @default(true)
+  sms      Boolean              @default(false)
+  whatsapp Boolean              @default(false)
+
+  @@id([userId, category])
+}
+
+/// A provider's promo code: a percentage or a fixed amount off, for all their services or one.
+model Coupon {
+  id             String             @id @default(uuid())
+  provider       User               @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  providerId     String
+  /// stored upper-case; customers type it in any case
+  code           String             @db.VarChar(30)
+  /// exactly one of percentOff (1–100) and amountOff (CHECK)
+  percentOff     Int?
+  amountOff      Decimal?           @db.Decimal(10, 2)
+  /// only this service; null = every service of the provider
+  service        Service?           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceId      String?
+  validFrom      DateTime?          @db.Timestamptz(3)
+  validUntil     DateTime?          @db.Timestamptz(3)
+  /// total uses; null = unlimited
+  maxRedemptions Int?
+  maxPerCustomer Int                @default(1)
+  isActive       Boolean            @default(true)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+  bookings       Booking[]
+  redemptions    CouponRedemption[]
+
+  @@unique([providerId, code])
+}
+
+/// A coupon used by a booking. Deleted when the booking is cancelled, declined or expires, so the
+/// use counts again; the booking keeps its discount for the record.
+model CouponRedemption {
+  id         String   @id @default(uuid())
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  couponId   String
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId  String   @unique
+  customer   User     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId String
+  discount   Decimal  @db.Decimal(10, 2)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([couponId, customerId])
+}
+
+/// A person who serves customers for a provider (a stylist, a dentist of a clinic). Staff members
+/// don't sign in: the provider manages their services, hours and time off. A service with staff is
+/// booked with one of them (chosen by the customer, or the first one free).
+model StaffMember {
+  id           String              @id @default(uuid())
+  provider     User                @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  providerId   String
+  name         String              @db.VarChar(100)
+  /// the same person in Arabic; shown when the app is Arabic, null falls back to English
+  nameAr       String?             @db.VarChar(100)
+  title        String?             @db.VarChar(100)
+  titleAr      String?             @db.VarChar(100)
+  bio          String?             @db.VarChar(1000)
+  bioAr        String?             @db.VarChar(1000)
+  isActive     Boolean             @default(true)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime            @updatedAt @db.Timestamptz(3)
+  services     StaffService[]
+  workingHours StaffWorkingHours[]
+  timeOff      StaffTimeOff[]
+  bookings     Booking[]
+
+  @@index([providerId])
+}
+
+/// Which services a staff member performs (trigger: both of the same provider).
+model StaffService {
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  staffId   String
+  service   Service     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceId String
+
+  @@id([staffId, serviceId])
+  @@index([serviceId])
+}
+
+/// Weekly working windows of a staff member, in the provider's time zone.
+model StaffWorkingHours {
+  id          String      @id @default(uuid())
+  staff       StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  staffId     String
+  weekday     Weekday
+  startMinute Int         @db.SmallInt
+  endMinute   Int         @db.SmallInt
+
+  @@index([staffId, weekday])
+}
+
+/// A staff member's leave or breaks (the provider's own time off closes everyone).
+model StaffTimeOff {
+  id        String      @id @default(uuid())
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  staffId   String
+  startAt   DateTime    @db.Timestamptz(3)
+  endAt     DateTime    @db.Timestamptz(3)
+  reason    String?     @db.VarChar(200)
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([staffId, startAt])
+}
