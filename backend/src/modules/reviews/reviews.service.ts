@@ -168,7 +168,7 @@ export async function replyToReview(actor: Actor, id: string, text: string) {
             data: { reply: text, repliedAt: clock.now() },
             select: {
                 ...reviewSelect,
-                user: { select: { id: true, name: true, email: true, locale: true, deletedAt: true } },
+                user: { select: { id: true, name: true, nameAr: true, email: true, locale: true, deletedAt: true } },
                 service: {
                     select: {
                         name: true,
