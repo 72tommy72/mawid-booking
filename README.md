@@ -1,3 +1,5 @@
+> **Started July 2025 as an API-only project** ([BookingSystem](https://github.com/72tommy72/BookingSystem)), rebuilt as a full stack app in December 2026: the same API carried forward, with the React client, Arabic support and the admin surface.
+
 # Booking App: الباك والفرونت في فولدر واحد
 
 ```
